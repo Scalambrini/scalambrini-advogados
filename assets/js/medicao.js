@@ -1,7 +1,10 @@
-/* Medição (Google Analytics 4 e Google Ads) com gerenciamento de consentimento
+/* Medição (Google Analytics 4, Google Ads e Pixel da Meta) com gerenciamento de consentimento
  * Scalambrini e Saraiva Advogados
  *
- * ESTADO ATUAL: GA4 ATIVO (G-4RQ57NZSDQ, nov/2026); Google Ads ainda desativado (ADS_ID vazio).
+ * ESTADO ATUAL: GA4 ATIVO (G-4RQ57NZSDQ, nov/2026); Pixel da Meta ATIVO (1021356157687263, dez/2026);
+ * Google Ads ainda desativado (ADS_ID vazio).
+ * O Pixel da Meta pertence à categoria "Publicidade": só é carregado com essa autorização,
+ * sem eventos automáticos (autoConfig desligado) e sem correspondência avançada de dados.
  * Com GA4_ID e ADS_ID vazios, este arquivo não carrega nenhuma tag, não grava cookies,
  * não exibe aviso de cookies e não envia dados a terceiros.
  *
@@ -19,6 +22,8 @@
  *  - clique_email         clique em link de e-mail
  *  - formulario_iniciado  primeira digitação em um formulário
  *  - pdf_simulacao        geração do PDF nas calculadoras (elementos com data-evento)
+ *  Pixel da Meta (somente com consentimento de publicidade): PageView em cada página,
+ *  Contact no clique em WhatsApp/telefone/e-mail e Lead no envio confirmado do formulário.
  *  - "Contato qualificado" NÃO é registrado no site: é importado depois no Google Ads pelo
  *    escritório, a partir do GCLID recebido no formulário (planilha de conversões offline).
  */
@@ -30,7 +35,8 @@
     ADS_ID: '',                 // ID de conversão do Google Ads, no formato AW-XXXXXXXXXX
     ADS_ROTULO_FORMULARIO: '',  // rótulo da ação de conversão "Formulário enviado" (principal)
     ADS_ROTULO_WHATSAPP: '',    // rótulo da ação "Clique no WhatsApp" (secundária) — opcional
-    ADS_ROTULO_TELEFONE: ''     // rótulo da ação "Clique no telefone" (secundária) — opcional
+    ADS_ROTULO_TELEFONE: '',    // rótulo da ação "Clique no telefone" (secundária) — opcional
+    META_PIXEL_ID: '1021356157687263' // Pixel da Meta (Gerenciador de Eventos) — categoria Publicidade
   };
 
   var CHAVE = 'scalambrini-consentimento';
@@ -38,18 +44,28 @@
   var VALIDADE_DIAS = 365;
   var EN = (document.documentElement.lang || '').toLowerCase().indexOf('en') === 0;
   var temAnalise = !!CONFIG.GA4_ID;
-  var temPublicidade = !!CONFIG.ADS_ID;
+  var temGoogleAds = !!CONFIG.ADS_ID;
+  var temMeta = !!CONFIG.META_PIXEL_ID;
+  var temPublicidade = temGoogleAds || temMeta;
+  var metaCarregado = false;
   var ativo = temAnalise || temPublicidade;
   var gtagCarregado = false;
+
+  function nomesPublicidade(conj) {
+    var n = [];
+    if (temGoogleAds) n.push('Google Ads');
+    if (temMeta) n.push(EN ? 'Meta Pixel' : 'Pixel da Meta');
+    return n.join(conj);
+  }
 
   var T = EN ? {
     regiao: 'Cookie preferences',
     titulo: 'Cookies and measurement',
-    texto: 'With your permission, this website uses ' + (temAnalise ? 'analytics cookies (Google Analytics)' : '') + (temAnalise && temPublicidade ? ' and ' : '') + (temPublicidade ? 'advertising cookies (Google Ads)' : '') + ' to measure how the site and its campaigns perform. Declining does not affect your browsing.',
+    texto: 'With your permission, this website uses ' + (temAnalise ? 'analytics cookies (Google Analytics)' : '') + (temAnalise && temPublicidade ? ' and ' : '') + (temPublicidade ? 'advertising cookies (' + nomesPublicidade(' and ') + ')' : '') + ' to measure how the site and its campaigns perform. Declining does not affect your browsing.',
     politica: 'Privacy Policy',
     politicaUrl: '/en/privacy.html#cookies',
     analise: 'Analytics (Google Analytics)',
-    publicidade: 'Advertising measurement (Google Ads)',
+    publicidade: 'Advertising measurement (' + nomesPublicidade(' and ') + ')',
     recusar: 'Decline',
     aceitar: 'Accept',
     personalizar: 'Customize',
@@ -57,11 +73,11 @@
   } : {
     regiao: 'Preferências de cookies',
     titulo: 'Cookies e medição',
-    texto: 'Com a sua autorização, este site usa ' + (temAnalise ? 'cookies de análise (Google Analytics)' : '') + (temAnalise && temPublicidade ? ' e ' : '') + (temPublicidade ? 'cookies de publicidade (Google Ads)' : '') + ' para medir o desempenho do site e das campanhas. A recusa não prejudica a navegação.',
+    texto: 'Com a sua autorização, este site usa ' + (temAnalise ? 'cookies de análise (Google Analytics)' : '') + (temAnalise && temPublicidade ? ' e ' : '') + (temPublicidade ? 'cookies de publicidade (' + nomesPublicidade(' e ') + ')' : '') + ' para medir o desempenho do site e das campanhas. A recusa não prejudica a navegação.',
     politica: 'Política de Privacidade',
     politicaUrl: '/privacidade.html#cookies',
     analise: 'Análise (Google Analytics)',
-    publicidade: 'Medição de publicidade (Google Ads)',
+    publicidade: 'Medição de publicidade (' + nomesPublicidade(' e ') + ')',
     recusar: 'Recusar',
     aceitar: 'Aceitar',
     personalizar: 'Personalizar',
@@ -89,7 +105,7 @@
     var revogou = anterior && ((anterior.analise && !analise) || (anterior.publicidade && !publicidade));
     if (revogou) {
       apagarCookiesGoogle();
-      if (gtagCarregado) { window.location.reload(); return; }
+      if (gtagCarregado || metaCarregado) { window.location.reload(); return; }
     }
     aplicar({ analise: !!analise && temAnalise, publicidade: !!publicidade && temPublicidade });
   }
@@ -100,7 +116,7 @@
     var dominios = ['', host, '.' + host, '.' + host.replace(/^www\./, '')];
     document.cookie.split(';').forEach(function (par) {
       var nome = par.split('=')[0].trim();
-      if (!/^(_ga|_gid|_gat|_gcl)/.test(nome)) return;
+      if (!/^(_ga|_gid|_gat|_gcl|_fbp|_fbc)/.test(nome)) return;
       dominios.forEach(function (d) {
         document.cookie = nome + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + (d ? '; domain=' + d : '');
       });
@@ -123,7 +139,7 @@
     gtag('consent', 'update', estadoConsentimento(c));
     gtag('js', new Date());
     if (temAnalise && c.analise) gtag('config', CONFIG.GA4_ID, { allow_google_signals: false, allow_ad_personalization_signals: false });
-    if (temPublicidade && c.publicidade) gtag('config', CONFIG.ADS_ID, { allow_ad_personalization_signals: false });
+    if (temGoogleAds && c.publicidade) gtag('config', CONFIG.ADS_ID, { allow_ad_personalization_signals: false });
     var s = document.createElement('script');
     s.async = true;
     s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(CONFIG.GA4_ID || CONFIG.ADS_ID);
@@ -139,9 +155,26 @@
     };
   }
 
+  /* ---------- Pixel da Meta (somente com consentimento de publicidade) ---------- */
+
+  function carregarMeta() {
+    if (metaCarregado || !temMeta) return;
+    metaCarregado = true;
+    /* código-base oficial do Pixel da Meta */
+    !function (f, b, e, v, n, t, s) {
+      if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
+      if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0;
+      t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s);
+    }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    window.fbq('set', 'autoConfig', false, CONFIG.META_PIXEL_ID); // sem eventos automáticos
+    window.fbq('init', CONFIG.META_PIXEL_ID);
+    window.fbq('track', 'PageView');
+  }
+
   function aplicar(c) {
     if (c.publicidade) guardarIdentificadoresAnuncio();
-    if (c.analise || c.publicidade) carregarGtag(c);
+    if (c.analise || (c.publicidade && temGoogleAds)) carregarGtag(c);
+    if (c.publicidade) carregarMeta();
   }
 
   /* ---------- identificadores de clique em anúncio (somente com consentimento de publicidade) ---------- */
@@ -177,7 +210,12 @@
     if (!ativo) return;
     var c = lerConsentimento();
     if (!c || !(c.analise || c.publicidade)) return;
-    carregarGtag(c);
+    if (c.analise || (c.publicidade && temGoogleAds)) carregarGtag(c);
+    if (temMeta && c.publicidade) {
+      carregarMeta();
+      var metaEvento = { generate_lead: 'Lead', clique_whatsapp: 'Contact', clique_telefone: 'Contact', clique_email: 'Contact' }[evento];
+      if (metaEvento) window.fbq('track', metaEvento, metaEvento === 'Contact' ? { content_name: evento } : {});
+    }
     var dados = { pagina: window.location.pathname, transport_type: 'beacon' };
     var k;
     for (k in (params || {})) if (Object.prototype.hasOwnProperty.call(params, k)) dados[k] = params[k];
@@ -190,7 +228,7 @@
       clique_whatsapp: CONFIG.ADS_ROTULO_WHATSAPP,
       clique_telefone: CONFIG.ADS_ROTULO_TELEFONE
     }[evento];
-    if (temPublicidade && c.publicidade && rotulo) {
+    if (temGoogleAds && c.publicidade && rotulo) {
       gtag('event', 'conversion', { send_to: CONFIG.ADS_ID + '/' + rotulo, transport_type: 'beacon' });
     }
   }
